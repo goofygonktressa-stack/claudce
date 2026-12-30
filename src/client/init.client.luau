@@ -255,7 +255,8 @@ RunService:BindToRenderStep("Snowball", Enum.RenderPriority.Camera.Value + 1, fu
 			Hud.mirror.BackgroundColor3 = Fx.haze(zone)
 			Sfx.ambience(zone)
 		end
-		Fx.drawItems(run and run.row or 1, run and run.seed or 0, os.clock(), root.Position)
+		-- From the lobby the first coins are visible; after a squash none are, so nothing hides the pancake.
+		Fx.drawItems(run and run.row or s > 0 and Rules.LENGTH or 1, run and run.seed or 0, os.clock(), root.Position)
 		Fx.streaks(camera.CFrame, run and math.clamp((root.AssemblyLinearVelocity.Magnitude - 30) * 1.2, 0, 45) or 0)
 		Alive.update(delta, now, zone)
 	end
