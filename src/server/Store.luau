@@ -16,7 +16,8 @@ function Store.load(player: Player)
 	for key, pass in Rules.PASSES do
 		if pass.id > 0 then
 			task.spawn(function()
-				local success, owned = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, pass.id)
+				local success, owned =
+					pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, pass.id)
 				if success and owned then
 					grant(player, key)
 				end

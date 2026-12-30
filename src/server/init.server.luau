@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 
 local Rules = require(ReplicatedStorage.Shared.Rules)
 local Data = require(script.Data)
+local Store = require(script.Store)
 local World = require(script.World)
 
 Players.RespawnTime = 2
@@ -61,7 +62,7 @@ local function sync(player: Player)
 end
 
 local function multiplier(player: Player, profile): number
-	return Rules.coinMultiplier(profile.Coin, profile.Rebirths, friends[player] or 0)
+	return Rules.coinMultiplier(profile.Coin, profile.Rebirths, friends[player] or 0, Rules.perks(player))
 end
 
 local function addCoins(player: Player, amount: number): number
@@ -168,7 +169,7 @@ local function endRun(player: Player, outcome: string)
 		run.coins += addCoins(player, bonus)
 	end
 	profile.Best = math.max(profile.Best, distance)
-	missionProgress(player, "Meters", distance)
+	missionProgress(player, "Meters", math.floor(distance))
 	sync(player)
 	setWalkSpeed(player, false)
 	notify:FireClient(player, "ended", {
@@ -263,7 +264,8 @@ local function step(player: Player)
 	-- The player's position reaches the server late, so the ball is judged slightly late too.
 	local gap = s - Rules.ballAt(elapsed - 0.15, profile.Rebirths)
 
-	local radius = time < run.magnetUntil and 80 or Rules.magnetRadius(profile.Magnet)
+	local radius = time < run.magnetUntil and 80
+		or Rules.magnetRadius(profile.Magnet, player:GetAttribute("PassMagnet"))
 	while run.row * Rules.ROW_GAP <= s do
 		local kind = Rules.itemAt(run.row, run.seed)
 		if kind and math.abs(x - Rules.pathX(run.row)) <= radius then
@@ -336,11 +338,13 @@ function ACTIONS.rebirth(player, profile)
 	notify:FireClient(player, "reward", { title = `REBIRTH {profile.Rebirths}! x{profile.Rebirths + 1} COINS FOREVER` })
 end
 function ACTIONS.skin(player, profile, index)
-	local skin = type(index) == "number" and Rules.SKINS[index]
-	if skin and profile.Best >= skin.need then
+	if type(index) == "number" and Rules.SKINS[index] and Rules.skinOpen(player, index) then
 		profile.Skin = index
 		player:SetAttribute("Skin", index)
 	end
+end
+function ACTIONS.pass(player, _, key)
+	Store.prompt(player, key)
 end
 function ACTIONS.gift(player, profile)
 	if now() < player:GetAttribute("GiftAt") then
@@ -415,11 +419,17 @@ local function onPlayer(player: Player)
 	stats.Parent = player
 	player:SetAttribute("GiftIndex", 1)
 	player:SetAttribute("GiftAt", now() + Rules.GIFT_TIMES[1])
+	Store.load(player)
 	giveDaily(player, profile)
 	sync(player)
 	setWalkSpeed(player, false)
 	countFriends()
 end
+
+Store.start(function(player)
+	sync(player)
+	notify:FireClient(player, "reward", { title = "THANK YOU!" })
+end)
 
 Players.PlayerAdded:Connect(onPlayer)
 for _, player in Players:GetPlayers() do

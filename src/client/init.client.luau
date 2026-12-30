@@ -1,10 +1,12 @@
 -- Ties the player's run to the visuals. Pickups are predicted here for instant feedback; the server pays the coins.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 
 local Rules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rules"))
+local Alive = require(script.Alive)
 local Fx = require(script.Fx)
 local Hud = require(script.Hud)
 local Sfx = require(script.Sfx)
@@ -36,6 +38,7 @@ local function faceDownhill()
 end
 
 local function pickup(kind: string, s: number, gap: number, now: number, position: Vector3)
+	Fx.collect(run.row)
 	run.combo = now - run.lastPickup < Rules.COMBO_WINDOW and run.combo + 1 or 1
 	run.lastPickup = now
 	Fx.pickup(kind, position)
@@ -52,7 +55,7 @@ local function pickup(kind: string, s: number, gap: number, now: number, positio
 		return
 	end
 	local value = Rules.itemValue(kind, s)
-		* Rules.coinMultiplier(attribute("Coin"), attribute("Rebirths"), attribute("Friends"))
+		* Rules.coinMultiplier(attribute("Coin"), attribute("Rebirths"), attribute("Friends"), Rules.perks(player))
 		* Rules.comboMultiplier(run.combo)
 		* (gap < Rules.DANGER_GAP and 2 or 1)
 		* (Rules.goldRush(now) and 2 or 1)
@@ -116,6 +119,10 @@ end
 function NOTICES.zone(info)
 	Hud.banner(info.reward > 0 and `{info.name}!  +{Hud.short(info.reward)} 💰` or `{info.name}!`)
 	Sfx.fanfare(5)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if root then
+		Fx.confetti(root.Position + root.AssemblyLinearVelocity * 0.25)
+	end
 end
 function NOTICES.reward(info)
 	Hud.banner(info.coins and `{info.title}  +{Hud.short(info.coins)} 💰` or info.title)
@@ -143,19 +150,30 @@ end)
 local function watch(other: Player)
 	local function refresh()
 		if other.Character then
-			Fx.trail(other.Character, other:GetAttribute("Rebirths") or 0)
+			Fx.trail(other.Character, other:GetAttribute("Rebirths") or 0, other:GetAttribute("PassVip"))
 		end
 	end
-	other.CharacterAdded:Connect(refresh)
+	local function onCharacter(character)
+		refresh()
+		Alive.addFeet(other, character)
+	end
+	other.CharacterAdded:Connect(onCharacter)
 	other:GetAttributeChangedSignal("Rebirths"):Connect(refresh)
-	task.spawn(refresh)
+	other:GetAttributeChangedSignal("PassVip"):Connect(refresh)
+	if other.Character then
+		task.spawn(onCharacter, other.Character)
+	end
 end
 Players.PlayerAdded:Connect(watch)
 for _, other in Players:GetPlayers() do
 	watch(other)
 end
-Players.PlayerRemoving:Connect(Fx.removeBall)
+Players.PlayerRemoving:Connect(function(other)
+	Fx.removeBall(other)
+	Alive.removeFeet(other)
+end)
 
+local lastZone = 0
 local wasGold = false
 local frontWhenIdle = -Rules.HEAD_START
 
@@ -176,7 +194,8 @@ end
 local function updateRun(s: number, x: number, now: number, position: Vector3)
 	local front = Rules.ballAt(now - run.start, attribute("Rebirths"))
 	local gap = s - front
-	local radius = now < run.magnetUntil and 80 or Rules.magnetRadius(attribute("Magnet"))
+	local radius = now < run.magnetUntil and 80
+		or Rules.magnetRadius(attribute("Magnet"), player:GetAttribute("PassMagnet"))
 	while run.row * Rules.ROW_GAP <= s do
 		local kind = Rules.itemAt(run.row, run.seed)
 		if kind and math.abs(x - Rules.pathX(run.row)) <= radius then
@@ -224,8 +243,16 @@ RunService:BindToRenderStep("Snowball", Enum.RenderPriority.Camera.Value + 1, fu
 		if run then
 			updateRun(s, x, now, root.Position)
 		end
-		Fx.setZone(Rules.zoneAt(s))
-		Fx.drawItems(run and run.row or 1, run and run.seed or 0, os.clock())
+		local zone = Rules.zoneAt(s)
+		if zone ~= lastZone then
+			lastZone = zone
+			Fx.setZone(zone)
+			Fx.setWeather(zone)
+			Sfx.ambience(zone)
+		end
+		Fx.drawItems(run and run.row or 1, run and run.seed or 0, os.clock(), root.Position)
+		Fx.streaks(camera.CFrame, run and math.clamp((root.AssemblyLinearVelocity.Magnitude - 30) * 1.2, 0, 45) or 0)
+		Alive.update(delta, now, zone)
 	end
 
 	local gold = Rules.goldRush(now)
@@ -237,7 +264,7 @@ RunService:BindToRenderStep("Snowball", Enum.RenderPriority.Camera.Value + 1, fu
 	local boosted = run and now < run.boostUntil
 	local fov = run and 74 + math.min(attribute("Speed") * 0.15, 8) + (boosted and 14 or 0) or 70
 	camera.FieldOfView += (fov - camera.FieldOfView) * math.min(delta * 6, 1)
-	if shake > 0.01 then
+	if shake > 0.01 and not GuiService.ReducedMotionEnabled then
 		local clock = os.clock() * 24
 		camera.CFrame *= CFrame.Angles(math.noise(clock, 0) * shake * 0.06, math.noise(0, clock) * shake * 0.06, 0)
 		shake *= math.exp(-delta * 4)

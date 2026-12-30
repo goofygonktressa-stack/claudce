@@ -1,8 +1,10 @@
 -- Everything drawn in the 3D world by this player's device: snowballs, coins, weather, zone lighting.
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Rules = require(ReplicatedStorage.Shared.Rules)
 
@@ -60,7 +62,9 @@ local function newBall(skin: number): Model
 		onFace(part(model, Vector3.one * 5, Color3.fromRGB(125, 135, 155), Enum.PartType.Ball), side * 2.2, 0.4, 0.92)
 		onFace(part(model, Vector3.one * 4, Color3.fromRGB(110, 76, 52), Enum.PartType.Ball), side * 2.7, -0.6, 0.94)
 	end
-	onFace(part(model, Vector3.new(9, 3.6, 1.5), Color3.fromRGB(150, 25, 45)), 0, -0.28, 0.98)
+	local grin = part(model, Vector3.new(9, 3.6, 1.5), Color3.fromRGB(150, 25, 45))
+	grin.Name = "Mouth"
+	onFace(grin, 0, -0.28, 0.98)
 	for tooth = -1, 1 do
 		onFace(part(model, Vector3.new(1.8, 1.5, 1), Color3.new(1, 1, 1)), tooth * 0.17, -0.22, 1.03)
 	end
@@ -125,6 +129,7 @@ end
 
 -- The rear-view mirror: the ball always faces the player here, growing as it closes in.
 local mirrorBall
+local mouth
 function Fx.mirror(view: ViewportFrame, gap: number, front: number)
 	local skin = Players.LocalPlayer:GetAttribute("Skin") or 1
 	if mirrorBall and mirrorBall:GetAttribute("Skin") ~= skin then
@@ -135,6 +140,7 @@ function Fx.mirror(view: ViewportFrame, gap: number, front: number)
 		mirrorBall = newBall(skin)
 		mirrorBall:SetAttribute("Skin", skin)
 		mirrorBall.Parent = view
+		mouth = mirrorBall.Mouth
 	end
 	if not view.CurrentCamera then
 		local camera = Instance.new("Camera")
@@ -144,6 +150,8 @@ function Fx.mirror(view: ViewportFrame, gap: number, front: number)
 		view.CurrentCamera = camera
 		part(view, Vector3.new(400, 1, 400), Color3.fromRGB(225, 238, 255)).Position = Vector3.new(0, -0.5, -190)
 	end
+	-- The mouth opens as it gets close.
+	mouth.Size = Vector3.new(9, 3.6 + math.clamp((40 - gap) / 40, 0, 1) * 5, 1.5)
 	local distance = math.max(gap, 0) + BASE_RADIUS + 8
 	local bounce = math.abs(math.sin(front * 0.08)) * 2.5
 	local tilt = math.sin(front * 0.08) * 0.22
@@ -206,14 +214,38 @@ function Fx.clearItems()
 	end
 end
 
+-- A grabbed item zips to the runner before it disappears.
+local flying = {}
+function Fx.collect(row: number)
+	local item = shown[row]
+	if item then
+		shown[row] = nil
+		table.insert(flying, { item = item, from = item.part.Position, start = os.clock() })
+	end
+end
+
 -- Shows the rows ahead of the player and spins them.
-function Fx.drawItems(firstRow: number, seed: number, clock: number)
+function Fx.drawItems(firstRow: number, seed: number, clock: number, runner: Vector3)
 	for row in shown do
 		if row < firstRow or row > firstRow + VISIBLE_ROWS then
 			hide(row)
 		end
 	end
 	local parts, frames = {}, {}
+	for index = #flying, 1, -1 do
+		local flight = flying[index]
+		local t = (os.clock() - flight.start) / 0.18
+		local item = flight.item
+		table.insert(parts, item.part)
+		if t >= 1 then
+			table.insert(frames, AWAY)
+			table.insert(pool[item.kind], item.part)
+			table.remove(flying, index)
+		else
+			local arc = Vector3.new(0, math.sin(t * math.pi) * 3, 0)
+			table.insert(frames, CFrame.new(flight.from:Lerp(runner, t * t) + arc) * CFrame.Angles(0, clock * 20, 0))
+		end
+	end
 	for row = firstRow, firstRow + VISIBLE_ROWS do
 		if not shown[row] then
 			local kind = Rules.itemAt(row, seed)
@@ -310,6 +342,13 @@ function Fx.setZone(zone: number)
 	TweenService:Create(grade, slow, { TintColor = look.tint }):Play()
 end
 
+-- Clouds and drifting particles follow the same wind.
+workspace.GlobalWind = Vector3.new(9, 0, -5)
+local clouds = Instance.new("Clouds")
+clouds.Cover = 0.55
+clouds.Density = 0.35
+clouds.Parent = workspace.Terrain
+
 local sky = part(folder, Vector3.new(130, 1, 130), Color3.new(1, 1, 1))
 sky.Transparency = 1
 local flakes = Instance.new("ParticleEmitter")
@@ -322,13 +361,60 @@ flakes.SpreadAngle = Vector2.new(20, 20)
 flakes.EmissionDirection = Enum.NormalId.Bottom
 flakes.LightEmission = 0.4
 flakes.Parent = sky
+flakes.WindAffectsDrag = true
+flakes.Drag = 0.4
+
+-- One emitter plays every kind of weather: snow, frost, sprinkles, leaves, embers and stars.
+local WEATHER = {
+	{ rate = 60, size = 0.55, colors = { Color3.new(1, 1, 1), Color3.new(1, 1, 1) }, rise = 0 },
+	{ rate = 45, size = 0.7, colors = { Color3.fromRGB(170, 235, 255), Color3.new(1, 1, 1) }, rise = 0 },
+	{ rate = 45, size = 0.8, colors = { Color3.fromRGB(255, 120, 190), Color3.fromRGB(120, 220, 255) }, rise = 0 },
+	{ rate = 32, size = 1.2, colors = { Color3.fromRGB(255, 130, 40), Color3.fromRGB(230, 60, 40) }, rise = 0 },
+	{ rate = 45, size = 0.7, colors = { Color3.fromRGB(255, 190, 60), Color3.fromRGB(255, 70, 20) }, rise = 13 },
+	{ rate = 32, size = 0.9, colors = { Color3.fromRGB(255, 245, 180), Color3.fromRGB(190, 160, 255) }, rise = 6 },
+}
+local skyHeight = 38
+function Fx.setWeather(zone: number)
+	local look = WEATHER[zone]
+	local phone = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	flakes.Rate = look.rate * (phone and 0.5 or 1)
+	flakes.Size = NumberSequence.new(look.size)
+	flakes.Color = ColorSequence.new(look.colors[1], look.colors[2])
+	-- Embers and star dust float up from the ground instead of falling.
+	flakes.EmissionDirection = look.rise > 0 and Enum.NormalId.Top or Enum.NormalId.Bottom
+	flakes.Speed = look.rise > 0 and NumberRange.new(look.rise * 0.6, look.rise) or NumberRange.new(16, 24)
+	skyHeight = look.rise > 0 and -14 or 38
+	clouds.Color = MOODS[zone].haze:Lerp(Color3.new(1, 1, 1), zone >= 5 and 0.1 or 0.7)
+end
+
+-- Thin streaks rush past the camera at high speed.
+local windPart = part(folder, Vector3.new(34, 20, 1), Color3.new(1, 1, 1))
+windPart.Transparency = 1
+local streaks = Instance.new("ParticleEmitter")
+streaks.Texture = "rbxasset://textures/particles/smoke_main.dds"
+streaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+streaks.Size = NumberSequence.new(0.5)
+streaks.Squash = NumberSequence.new(2.6)
+streaks.Transparency = NumberSequence.new(0.55, 1)
+streaks.Lifetime = NumberRange.new(0.25, 0.4)
+streaks.Speed = NumberRange.new(110, 150)
+streaks.EmissionDirection = Enum.NormalId.Back
+streaks.LightEmission = 0.6
+streaks.Rate = 0
+streaks.Parent = windPart
+function Fx.streaks(cameraFrame: CFrame, amount: number)
+	streaks.Rate = GuiService.ReducedMotionEnabled and 0 or amount
+	windPart.CFrame = cameraFrame * CFrame.new(0, 0, -45)
+end
+
 function Fx.moveSnow(cameraFrame: CFrame)
-	sky.CFrame =
-		CFrame.new(cameraFrame.Position + cameraFrame.LookVector * Vector3.new(50, 0, 50) + Vector3.new(0, 38, 0))
+	sky.CFrame = CFrame.new(
+		cameraFrame.Position + cameraFrame.LookVector * Vector3.new(50, 0, 50) + Vector3.new(0, skyHeight, 0)
+	)
 end
 
 -- A ribbon behind each runner that changes color with every rebirth.
-function Fx.trail(character: Model, rebirths: number)
+function Fx.trail(character: Model, rebirths: number, vip: boolean?)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if not root then
 		return
@@ -348,6 +434,13 @@ function Fx.trail(character: Model, rebirths: number)
 	end
 	trail.Color =
 		ColorSequence.new(rebirths == 0 and Color3.new(1, 1, 1) or Color3.fromHSV(rebirths * 0.13 % 1, 0.75, 1))
+	if vip then
+		local rainbow = {}
+		for step = 0, 6 do
+			table.insert(rainbow, ColorSequenceKeypoint.new(step / 6, Color3.fromHSV(step / 7, 0.8, 1)))
+		end
+		trail.Color = ColorSequence.new(rainbow)
+	end
 	trail.Transparency = NumberSequence.new(0.35, 1)
 	trail.Lifetime = 0.5
 	trail.LightEmission = 0.5

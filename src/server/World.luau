@@ -1,4 +1,5 @@
 -- Builds the hill, scenery and lobby once when the server starts.
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rules = require(ReplicatedStorage.Shared.Rules)
 
@@ -98,6 +99,17 @@ function DECOR.Star(parent, at, k)
 	ball(parent, at * CFrame.new(0, 13 * k, 0), 2.5 * k, Color3.fromRGB(255, 240, 160), M.Neon)
 end
 
+-- Scenery in its own model, so each player's device can make it sway.
+local function decorate(parent: Instance, kind: string, at: CFrame, k: number)
+	local model = Instance.new("Model")
+	model.Name = kind
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("Base", at)
+	DECOR[kind](model, at, k)
+	CollectionService:AddTag(model, "Sway")
+	model.Parent = parent
+end
+
 local function label(face: Part, text: string, normal: Enum.NormalId, color: Color3): TextLabel
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = normal
@@ -174,7 +186,7 @@ local function buildHill(folder: Folder)
 			for _ = 1, 3 do
 				local at = Rules.toWorld(s + rng:NextNumber(-50, 50), side * (half + rng:NextNumber(12, 30)), -1.5)
 				local turn = CFrame.Angles(0, rng:NextNumber(0, 6), 0)
-				DECOR[Rules.ZONES[zone].decor](group, CFrame.new(at) * turn, rng:NextNumber(1.2, 2.2))
+				decorate(folder, Rules.ZONES[zone].decor, CFrame.new(at) * turn, rng:NextNumber(1.2, 2.2))
 			end
 		end
 		group.Parent = folder
@@ -183,13 +195,11 @@ local function buildHill(folder: Folder)
 	for step = 1, Rules.LENGTH // Rules.OBSTACLE_GAP do
 		local s = step * Rules.OBSTACLE_GAP
 		for _, x in Rules.obstaclesAt(step) do
-			local group = Instance.new("Model")
-			group.Name = "Obstacle"
 			local at = CFrame.new(Rules.toWorld(s, x, -0.5))
-			DECOR[Rules.ZONES[Rules.zoneAt(s)].decor](group, at, 0.9)
-			local blocker = solid(pole(group, at, 16, 3.6, Color3.new()))
+			decorate(folder, Rules.ZONES[Rules.zoneAt(s)].decor, at, 0.9)
+			local blocker = solid(pole(folder, at, 16, 3.6, Color3.new()))
+			blocker.Name = "Blocker"
 			blocker.Transparency = 1
-			group.Parent = folder
 		end
 	end
 
@@ -200,6 +210,17 @@ local function buildHill(folder: Folder)
 		rim.Shape = Enum.PartType.Cylinder
 		local pad = part(folder, Vector3.new(0.8, 11.5, 11.5), rim.CFrame, Color3.fromRGB(60, 130, 255), M.Neon)
 		pad.Shape = Enum.PartType.Cylinder
+		-- Slow rising sparks show that the pad is live.
+		local sparks = Instance.new("ParticleEmitter")
+		sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		sparks.Color = ColorSequence.new(Color3.fromRGB(120, 200, 255))
+		sparks.Size = NumberSequence.new(1.1, 0)
+		sparks.Lifetime = NumberRange.new(0.8, 1.2)
+		sparks.Speed = NumberRange.new(8, 14)
+		sparks.EmissionDirection = Enum.NormalId.Right
+		sparks.Rate = 6
+		sparks.LightEmission = 1
+		sparks.Parent = pad
 	end
 
 	for index = 2, #Rules.ZONES do
@@ -250,11 +271,63 @@ local function buildLobby(folder: Folder): TextLabel
 	end
 	for index = 0, 5 do
 		for _, side in { -1, 1 } do
-			DECOR.Pine(folder, at(side * 59, 0, 12 + index * 21), 1.2 + index % 3 * 0.3)
+			decorate(folder, "Pine", at(side * 59, 0, 12 + index * 21), 1.2 + index % 3 * 0.3)
 		end
 	end
 
 	gate(folder, 0, "OUTRUN THE SNOWBALL!", Color3.fromRGB(240, 80, 90))
+
+	-- Fairy lights hang in a curve under the gate and along the path.
+	local order = 0
+	local function bulb(cframe: CFrame)
+		order += 1
+		local light = ball(folder, cframe, 1.5, Color3.new(1, 1, 1), M.Neon)
+		light:SetAttribute("Order", order)
+		CollectionService:AddTag(light, "Blink")
+	end
+	for index = 1, 13 do
+		local t = index / 14
+		bulb(at(-38 + 76 * t, 24.5 - math.sin(t * math.pi) * 5, 1.5))
+	end
+	for index = 0, 5 do
+		for _, side in { -1, 1 } do
+			pole(folder, at(side * 14, 0, 22 + index * 18), 4, 0.6, Color3.fromRGB(90, 66, 48), M.Wood)
+			bulb(at(side * 14, 4.6, 22 + index * 18))
+		end
+	end
+
+	-- Campfire with a glow, smoke and log seats.
+	local fireAt = at(-34, 0, 96)
+	for index = 0, 2 do
+		local log = pole(
+			folder,
+			fireAt * CFrame.Angles(0, index * 2.1, 0) * CFrame.new(0, 0.6, -2.2) * CFrame.Angles(math.pi / 2, 0, 0),
+			4.4,
+			1.1,
+			Color3.fromRGB(96, 66, 44),
+			M.Wood
+		)
+		log.Name = "Log"
+		solid(
+			part(
+				folder,
+				Vector3.new(7, 1.8, 2),
+				fireAt * CFrame.Angles(0, index * 2.1 + 1, 0) * CFrame.new(0, 0.9, -9),
+				Color3.fromRGB(120, 84, 58),
+				M.Wood
+			)
+		)
+	end
+	local ember = ball(folder, fireAt * CFrame.new(0, 0.6, 0), 2.2, Color3.fromRGB(255, 120, 40), M.Neon)
+	local fire = Instance.new("Fire")
+	fire.Size = 9
+	fire.Heat = 12
+	fire.Parent = ember
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 170, 90)
+	glow.Range = 26
+	glow.Brightness = 2
+	glow.Parent = ember
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Anchored = true

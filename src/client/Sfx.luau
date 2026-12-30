@@ -1,4 +1,5 @@
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Sfx = {}
 
@@ -11,6 +12,13 @@ local IDS = {
 	Riser = { 94077390731779, 0.4 },
 	Heartbeat = { 132163421525060, 0, true },
 	Rumble = { 9118667934, 0, true },
+	Thump = { 106984966606682, 0.35 },
+	Chirp = { 106984966606682, 0.3 },
+	Wind = { 9125742262, 0, true },
+	Mountain = { 9112832297, 0, true },
+	Birds = { 9112749254, 0, true },
+	Lava = { 9112822924, 0, true },
+	Crickets = { 9112764040, 0, true },
 	Music = { 98402601706963, 0.18, true },
 }
 
@@ -41,6 +49,21 @@ end
 
 function Sfx.volume(name: string, volume: number)
 	sounds[name].Volume = volume
+end
+
+-- Each zone mixes a steady bed of sound; the mix fades over when the zone changes.
+local BEDS = {
+	{ Wind = 0.12, Mountain = 0.3 },
+	{ Wind = 0.28, Mountain = 0.1 },
+	{ Wind = 0.06, Birds = 0.28 },
+	{ Wind = 0.12, Birds = 0.35 },
+	{ Lava = 0.5 },
+	{ Wind = 0.1, Crickets = 0.35 },
+}
+function Sfx.ambience(zone: number)
+	for _, name in { "Wind", "Mountain", "Birds", "Lava", "Crickets" } do
+		TweenService:Create(sounds[name], TweenInfo.new(2.5), { Volume = BEDS[zone][name] or 0 }):Play()
+	end
 end
 
 -- Rising notes, for wins and level-ups.

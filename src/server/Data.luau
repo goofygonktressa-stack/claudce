@@ -53,11 +53,12 @@ function Data.load(player: Player)
 		end)
 		saveable[player] = success
 		for key, value in saved or {} do
-			if DEFAULTS[key] ~= nil then
+			if DEFAULTS[key] ~= nil or key == "Receipts" then
 				profile[key] = value
 			end
 		end
 	end
+	profile.Receipts = profile.Receipts or {}
 	profiles[player] = profile
 	return profile
 end
@@ -67,13 +68,14 @@ function Data.get(player: Player)
 end
 
 -- shortcut: no session lock, so a player in two servers keeps the last save. Add one before trading exists.
-function Data.save(player: Player)
+-- Returns true once the progress is safely stored.
+function Data.save(player: Player): boolean
 	local profile = profiles[player]
 	if not (profile and saveable[player]) then
-		return
+		return false
 	end
 	local snapshot = table.clone(profile)
-	retry(function()
+	local stored = retry(function()
 		return store:UpdateAsync("User_" .. player.UserId, function()
 			return snapshot, { player.UserId }
 		end)
@@ -83,6 +85,7 @@ function Data.save(player: Player)
 			return board:SetAsync(tostring(player.UserId), math.floor(snapshot.Best), { player.UserId })
 		end)
 	end
+	return stored
 end
 
 function Data.release(player: Player)

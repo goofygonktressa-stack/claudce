@@ -1,6 +1,8 @@
 -- The on-screen interface. Builds it once and exposes small functions to change it.
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Rules = require(ReplicatedStorage.Shared.Rules)
@@ -73,8 +75,11 @@ local function punch(item: GuiObject, amount: number)
 	TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 end
 
-local gui =
-	make("ScreenGui", { Name = "Hud", ResetOnSpawn = false, IgnoreGuiInset = false }, player:WaitForChild("PlayerGui"))
+local gui = make(
+	"ScreenGui",
+	{ ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Name = "Hud", ResetOnSpawn = false, IgnoreGuiInset = false },
+	player:WaitForChild("PlayerGui")
+)
 -- Red glow at the screen edges, outside the scaled area.
 local danger = make(
 	"Frame",
@@ -274,8 +279,8 @@ local coins = text({
 
 local function sideButton(order: number, color: Color3, onClick)
 	local b = button({
-		Size = UDim2.fromOffset(150, 52),
-		Position = UDim2.new(0, 16, 0.24, 6 + order * 62),
+		Size = UDim2.fromOffset(122, 50),
+		Position = UDim2.new(0, 16 + (order - 1) % 2 * 130, 0.24, 58 + (order - 1) // 2 * 58),
 		BackgroundColor3 = color,
 	}, root, onClick)
 	local label = text({ Size = UDim2.new(1, -16, 1, -14), Position = UDim2.fromOffset(8, 7), Text = "" }, b)
@@ -296,6 +301,13 @@ local CARDS = {
 	{ "Magnet", "🧲 REACH", "Grab from farther away", Color3.fromRGB(235, 80, 140) },
 }
 local cards = {}
+
+Hud.panels = {}
+function Hud.closePanels()
+	for _, frame in Hud.panels do
+		frame.Visible = false
+	end
+end
 
 function Hud.start(send: (string, any) -> ())
 	for index, info in CARDS do
@@ -351,30 +363,39 @@ function Hud.start(send: (string, any) -> ())
 	end)
 	soundLabel.Text = "🔊 Sound"
 
-	local skinPanel = make("Frame", {
-		Size = UDim2.fromOffset(640, 330),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.42),
-		BackgroundColor3 = NAVY,
-		BackgroundTransparency = 0.08,
-		Visible = false,
-		ZIndex = 5,
-	}, root)
-	round(skinPanel, 24)
-	make("UIStroke", { Thickness = 5, Color = GOLD }, skinPanel)
-	local function toggleSkins()
-		skinPanel.Visible = not skinPanel.Visible
-		if skinPanel.Visible then
-			punch(skinPanel, 0.6)
+	-- A pop-up window. Opening one closes the other.
+	local function panel(heading: string)
+		local frame = make("Frame", {
+			Size = UDim2.fromOffset(640, 330),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.42),
+			BackgroundColor3 = NAVY,
+			BackgroundTransparency = 0.05,
+			Visible = false,
+			ZIndex = 5,
+		}, root)
+		round(frame, 24)
+		make("UIStroke", { Thickness = 5, Color = GOLD }, frame)
+		table.insert(Hud.panels, frame)
+		local function toggle()
+			local open = not frame.Visible
+			Hud.closePanels()
+			frame.Visible = open
+			if open then
+				Sfx.play("Click")
+				punch(frame, 0.6)
+			end
 		end
+		text({ Size = UDim2.fromOffset(500, 40), Position = UDim2.fromOffset(70, 14), Text = heading }, frame)
+		local close = button({
+			Size = UDim2.fromOffset(46, 46),
+			Position = UDim2.new(1, -60, 0, 12),
+			BackgroundColor3 = RED,
+		}, frame, toggle)
+		text({ Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6), Text = "X" }, close)
+		return frame, toggle
 	end
-	text({ Size = UDim2.fromOffset(500, 40), Position = UDim2.fromOffset(70, 14), Text = "SNOWBALL SKINS" }, skinPanel)
-	local close = button({
-		Size = UDim2.fromOffset(46, 46),
-		Position = UDim2.new(1, -60, 0, 12),
-		BackgroundColor3 = RED,
-	}, skinPanel, toggleSkins)
-	text({ Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6), Text = "X" }, close)
+	local skinPanel, toggleSkins = panel("SNOWBALL SKINS")
 	local _, skinsLabel = sideButton(2, Color3.fromRGB(60, 170, 220), toggleSkins)
 	skinsLabel.Text = "⚪ Skins"
 	local skinCards = {}
@@ -387,7 +408,7 @@ function Hud.start(send: (string, any) -> ())
 			},
 			skinPanel,
 			function()
-				if (player:GetAttribute("Best") or 0) >= skin.need then
+				if Rules.skinOpen(player, index) then
 					send("skin", index)
 				else
 					Sfx.play("Error")
@@ -406,9 +427,83 @@ function Hud.start(send: (string, any) -> ())
 		skinCards[index] = { frame = card, dot = dot, status = status }
 	end
 
+	-- The Robux shop. Players only see passes that have an ID; in Studio everything shows, for layout.
+	local offers = {}
+	for _, key in Rules.PASS_ORDER do
+		table.insert(offers, { key = key, info = Rules.PASSES[key], kind = Enum.InfoType.GamePass })
+	end
+	table.insert(offers, {
+		key = "CoinPack",
+		info = { id = Rules.COIN_PACK_ID, title = "Coin Pack", text = "A big pile of coins", icon = "💎" },
+		kind = Enum.InfoType.Product,
+	})
+	local shopPanel, toggleShop = panel("SHOP")
+	local offerCount = 0
+	for _, offer in offers do
+		local info = offer.info
+		if info.id == 0 and not RunService:IsStudio() then
+			continue
+		end
+		offerCount += 1
+		local card = button(
+			{
+				Size = UDim2.fromOffset(142, 236),
+				Position = UDim2.fromOffset(20 + (offerCount - 1) * 152, 74),
+				BackgroundColor3 = Color3.fromRGB(60, 74, 130),
+			},
+			shopPanel,
+			function()
+				if info.id > 0 then
+					send("pass", offer.key)
+				else
+					Hud.banner("Add this pass ID in Rules.luau", WHITE)
+				end
+			end
+		)
+		text({ Size = UDim2.new(1, 0, 0, 60), Position = UDim2.fromOffset(0, 12), Text = info.icon }, card)
+		text({ Size = UDim2.new(1, -12, 0, 28), Position = UDim2.fromOffset(6, 78), Text = info.title }, card)
+		text({
+			Size = UDim2.new(1, -16, 0, 58),
+			Position = UDim2.fromOffset(8, 112),
+			Text = info.text,
+			TextScaled = false,
+			TextSize = 17,
+			TextWrapped = true,
+		}, card)
+		local price = make("Frame", {
+			Size = UDim2.new(1, -20, 0, 42),
+			Position = UDim2.new(0, 10, 1, -52),
+			BackgroundColor3 = GREEN,
+		}, card)
+		round(price, 12)
+		local priceText =
+			text({ Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6), Text = "Buy" }, price)
+		local function showOwned()
+			if player:GetAttribute("Pass" .. offer.key) then
+				priceText.Text = "OWNED"
+				price.BackgroundColor3 = GREY
+			end
+		end
+		player:GetAttributeChangedSignal("Pass" .. offer.key):Connect(showOwned)
+		if info.id > 0 then
+			task.spawn(function()
+				local success, product =
+					pcall(MarketplaceService.GetProductInfo, MarketplaceService, info.id, offer.kind)
+				if success and product.PriceInRobux then
+					priceText.Text = "R$ " .. product.PriceInRobux
+				end
+				showOwned()
+			end)
+		end
+	end
+	if offerCount > 0 then
+		local _, shopLabel = sideButton(5, Color3.fromRGB(90, 190, 90), toggleShop)
+		shopLabel.Text = "🛒 Shop"
+	end
+
 	local missionBox = make("Frame", {
-		Size = UDim2.fromOffset(220, 58),
-		Position = UDim2.new(0, 16, 0.24, 6 + 5 * 62),
+		Size = UDim2.fromOffset(252, 58),
+		Position = UDim2.new(0, 16, 0.24, 58 + 3 * 58),
 		BackgroundColor3 = NAVY,
 		BackgroundTransparency = 0.25,
 	}, root)
@@ -432,11 +527,14 @@ function Hud.start(send: (string, any) -> ())
 		missionFill.Size = UDim2.fromScale(math.clamp(progress / target, 0, 1), 1)
 		missionCount.Text = `{progress} / {target}`
 		for index, card in skinCards do
-			local need = Rules.SKINS[index].need
-			local open = (player:GetAttribute("Best") or 0) >= need
+			local skin = Rules.SKINS[index]
+			local open = Rules.skinOpen(player, index)
 			local worn = (player:GetAttribute("Skin") or 1) == index
 			card.dot.BackgroundTransparency = open and 0 or 0.6
-			card.status.Text = worn and "EQUIPPED" or open and "Tap to use" or `Reach {need}m`
+			card.status.Text = worn and "EQUIPPED"
+				or open and "Tap to use"
+				or skin.pass and "VIP only"
+				or `Reach {skin.need}m`
 			card.status.TextColor3 = worn and GREEN or open and WHITE or GOLD
 		end
 		local wallet = player:GetAttribute("Coins") or 0
@@ -551,6 +649,7 @@ function Hud.setRunning(running: boolean)
 	if running then
 		resultId += 1
 		results.Visible = false
+		Hud.closePanels()
 	else
 		for _, edge in edges do
 			edge.BackgroundTransparency = 1

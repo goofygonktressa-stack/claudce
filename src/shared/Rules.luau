@@ -26,7 +26,17 @@ Rules.ZONES = {
 	{ name = "Starlight Peak", start = 4000, coin = 20, bonus = 15000, decor = "Star" },
 }
 
--- Snowball looks, unlocked by best distance.
+-- PASTE IDS HERE. Create these on your published game in Creator Hub, then replace each 0.
+-- A pass with id 0 is hidden from players.
+Rules.PASSES = {
+	Double = { id = 0, title = "2x Coins", text = "Double coins, forever", icon = "💰" },
+	Magnet = { id = 0, title = "Super Magnet", text = "Reach much farther", icon = "🧲" },
+	Vip = { id = 0, title = "VIP", text = "+20% coins, Diamond skin, rainbow trail", icon = "👑" },
+}
+Rules.PASS_ORDER = { "Double", "Magnet", "Vip" }
+Rules.COIN_PACK_ID = 0
+
+-- Snowball looks, unlocked by best distance (or a pass).
 Rules.SKINS = {
 	{ name = "Snow", need = 0, color = Color3.fromRGB(240, 247, 255), material = Enum.Material.Snow },
 	{ name = "Frost", need = 400, color = Color3.fromRGB(120, 215, 255), material = Enum.Material.Ice },
@@ -35,6 +45,7 @@ Rules.SKINS = {
 	{ name = "Magma", need = 2800, color = Color3.fromRGB(255, 80, 30), material = Enum.Material.CrackedLava },
 	{ name = "Galaxy", need = 4000, color = Color3.fromRGB(110, 70, 235), material = Enum.Material.Neon },
 	{ name = "Golden", need = 5200, color = Color3.fromRGB(255, 200, 60), material = Enum.Material.Foil },
+	{ name = "Diamond", need = 0, pass = "Vip", color = Color3.fromRGB(150, 245, 255), material = Enum.Material.Foil },
 }
 
 local MISSIONS = {
@@ -90,13 +101,13 @@ function Rules.speed(level: number): number
 	return 22 + level
 end
 
-function Rules.magnetRadius(level: number): number
-	return 6 + level
+function Rules.magnetRadius(level: number, superMagnet: boolean?): number
+	return 6 + level + (superMagnet and 8 or 0)
 end
 
 -- Where the front of the snowball is, t seconds after the run started.
 function Rules.ballAt(t: number, rebirths: number): number
-	return -Rules.HEAD_START + 16 * t + 0.6 * (1 + 0.08 * rebirths) * t * t
+	return -Rules.HEAD_START + 16 * t + 0.7 * (1 + 0.08 * rebirths) * t * t
 end
 
 function Rules.ballRadius(s: number): number
@@ -105,15 +116,32 @@ end
 
 function Rules.cost(kind: string, level: number): number
 	if kind == "Speed" then
-		return math.floor(18 * 1.21 ^ level)
+		return math.floor(18 * 1.25 ^ level)
 	elseif kind == "Coin" then
-		return math.floor(100 * 1.5 ^ level)
+		return math.floor(100 * 1.6 ^ level)
 	end
 	return math.floor(80 * 1.9 ^ level)
 end
 
-function Rules.coinMultiplier(coinLevel: number, rebirths: number, friends: number): number
-	return (1 + 0.1 * coinLevel) * (1 + rebirths) * (1 + 0.1 * math.min(friends, 3))
+function Rules.coinMultiplier(coinLevel: number, rebirths: number, friends: number, perks: number): number
+	return (1 + 0.1 * coinLevel) * (1 + rebirths) * (1 + 0.1 * math.min(friends, 3)) * perks
+end
+
+-- Bonus from game passes. Works on the server and the client, because ownership is a player attribute.
+function Rules.perks(player: Player): number
+	return (player:GetAttribute("PassDouble") and 2 or 1) * (player:GetAttribute("PassVip") and 1.2 or 1)
+end
+
+function Rules.skinOpen(player: Player, index: number): boolean
+	local skin = Rules.SKINS[index]
+	if skin.pass then
+		return player:GetAttribute("Pass" .. skin.pass) == true
+	end
+	return (player:GetAttribute("Best") or 0) >= skin.need
+end
+
+function Rules.coinPack(speedLevel: number): number
+	return math.max(1000, Rules.cost("Speed", speedLevel) * 15)
 end
 
 function Rules.comboMultiplier(combo: number): number

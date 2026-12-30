@@ -7,20 +7,23 @@ local function simulate()
 	local reached = {}
 	while best < Rules.LENGTH and runs < 1000 do
 		runs += 1
-		local s, t = 0, 0
+		local s, t, boost = 0, 0, 0
 		while s < Rules.LENGTH and Rules.ballAt(t, 0) < s do
 			t += 0.1
-			s += Rules.speed(speed) * 0.1
+			local moved = Rules.speed(speed) * (t < boost and Rules.BOOST_SPEED or 1) * 0.1
+			s += moved
 			local row = math.floor(s / Rules.ROW_GAP)
-			if row > math.floor((s - Rules.speed(speed) * 0.1) / Rules.ROW_GAP) and row % 10 < 7 then
+			if row > math.floor((s - moved) / Rules.ROW_GAP) and row % 10 < 7 then
 				local kind = Rules.itemAt(row, runs)
-				if kind == "Coin" or kind == "Gem" then
-					coins += Rules.itemValue(kind, s) * Rules.coinMultiplier(coin, 0, 0) * 1.2
+				if kind == "Boost" then
+					boost = t + Rules.BOOST_TIME
+				elseif kind == "Coin" or kind == "Gem" then
+					coins += Rules.itemValue(kind, s) * Rules.coinMultiplier(coin, 0, 0, 1) * 1.2
 				end
 			end
 		end
 		best = math.max(best, math.min(s, Rules.LENGTH))
-		coins += best * 0.1 * Rules.ZONES[Rules.zoneAt(s)].coin * Rules.coinMultiplier(coin, 0, 0)
+		coins += best * 0.1 * Rules.ZONES[Rules.zoneAt(s)].coin * Rules.coinMultiplier(coin, 0, 0, 1)
 		seconds += t + 14 -- time to get back and shop
 		for index, zone in Rules.ZONES do
 			if best >= zone.start and not reached[index] then

@@ -30,7 +30,8 @@ local function addSway(model: Instance)
 		return
 	end
 	local s, x = Rules.toTrack(base.Position)
-	local entry = { model = model, base = base, s = s, x = x, parts = {}, offsets = {}, pitch = 0, roll = 0, vp = 0, vr = 0 }
+	local entry =
+		{ model = model, base = base, s = s, x = x, parts = {}, offsets = {}, pitch = 0, roll = 0, vp = 0, vr = 0 }
 	for _, p in model:GetChildren() do
 		if p:IsA("BasePart") then
 			table.insert(entry.parts, p)
@@ -75,9 +76,7 @@ local function sway(cameraS: number, runners, clock: number)
 			entry.roll = math.clamp(entry.roll + entry.vr * STEP, -0.5, 0.5)
 			-- The lean is in world directions, so it is applied before the model's own turn.
 			local base = entry.base
-			local pose = CFrame.new(base.Position)
-				* CFrame.Angles(entry.pitch, 0, entry.roll + wind)
-				* base.Rotation
+			local pose = CFrame.new(base.Position) * CFrame.Angles(entry.pitch, 0, entry.roll + wind) * base.Rotation
 			for i, p in entry.parts do
 				table.insert(movedParts, p)
 				table.insert(movedFrames, pose * entry.offsets[i])
