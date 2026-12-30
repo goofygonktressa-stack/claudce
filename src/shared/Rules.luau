@@ -116,7 +116,7 @@ end
 
 function Rules.cost(kind: string, level: number): number
 	if kind == "Speed" then
-		return math.floor(18 * 1.25 ^ level)
+		return math.floor(18 * 1.27 ^ level)
 	elseif kind == "Coin" then
 		return math.floor(100 * 1.6 ^ level)
 	end
@@ -138,6 +138,14 @@ function Rules.skinOpen(player: Player, index: number): boolean
 		return player:GetAttribute("Pass" .. skin.pass) == true
 	end
 	return (player:GetAttribute("Best") or 0) >= skin.need
+end
+
+function Rules.missionReward(speedLevel: number): number
+	return math.max(30, math.floor(Rules.cost("Speed", speedLevel) * 0.5))
+end
+
+function Rules.giftReward(speedLevel: number): number
+	return math.max(60, Rules.cost("Speed", speedLevel))
 end
 
 function Rules.coinPack(speedLevel: number): number

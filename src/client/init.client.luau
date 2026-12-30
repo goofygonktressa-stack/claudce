@@ -38,7 +38,7 @@ local function faceDownhill()
 end
 
 local function pickup(kind: string, s: number, gap: number, now: number, position: Vector3)
-	Fx.collect(run.row)
+	Fx.collect(run.row, position)
 	run.combo = now - run.lastPickup < Rules.COMBO_WINDOW and run.combo + 1 or 1
 	run.lastPickup = now
 	Fx.pickup(kind, position)
@@ -88,6 +88,7 @@ local function onRunStart()
 		Hud.setRunning(false)
 		Sfx.volume("Rumble", 0)
 		Sfx.volume("Heartbeat", 0)
+		Sfx.pitch("Music", 1)
 	end
 end
 player:GetAttributeChangedSignal("RunStart"):Connect(onRunStart)
@@ -98,7 +99,8 @@ function NOTICES.ended(info)
 	if info.outcome == "left" then
 		return
 	end
-	Hud.results(info)
+	-- Let players enjoy the pancake before the card covers it.
+	task.delay(info.outcome == "squashed" and 0.9 or 0, Hud.results, info)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if info.outcome == "won" then
 		Sfx.fanfare(12)
@@ -227,6 +229,8 @@ local function updateRun(s: number, x: number, now: number, position: Vector3)
 	local closeness = math.clamp((70 - gap) / 70, 0, 1)
 	Sfx.volume("Rumble", 0.15 + closeness * 0.9)
 	Sfx.volume("Heartbeat", closeness > 0.4 and closeness * 0.8 or 0)
+	-- The music speeds up as the ball closes in.
+	Sfx.pitch("Music", 1 + closeness * 0.14)
 	shake = math.max(shake, closeness * closeness * 0.5)
 end
 
@@ -248,6 +252,7 @@ RunService:BindToRenderStep("Snowball", Enum.RenderPriority.Camera.Value + 1, fu
 			lastZone = zone
 			Fx.setZone(zone)
 			Fx.setWeather(zone)
+			Hud.mirror.BackgroundColor3 = Fx.haze(zone)
 			Sfx.ambience(zone)
 		end
 		Fx.drawItems(run and run.row or 1, run and run.seed or 0, os.clock(), root.Position)
@@ -268,6 +273,16 @@ RunService:BindToRenderStep("Snowball", Enum.RenderPriority.Camera.Value + 1, fu
 		local clock = os.clock() * 24
 		camera.CFrame *= CFrame.Angles(math.noise(clock, 0) * shake * 0.06, math.noise(0, clock) * shake * 0.06, 0)
 		shake *= math.exp(-delta * 4)
+	end
+end)
+
+-- A first-time player gets one clear instruction.
+task.spawn(function()
+	while not player:GetAttribute("Best") do
+		task.wait()
+	end
+	if attribute("Best") == 0 then
+		Hud.banner("Run through the gate and don't look back!", Color3.new(1, 1, 1))
 	end
 end)
 

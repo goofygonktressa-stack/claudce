@@ -5,6 +5,17 @@ local Rules = require(game:GetService("ReplicatedStorage").Shared.Rules)
 local function simulate()
 	local coins, speed, coin, best, seconds, runs = 0, 0, 0, 0, 0, 0
 	local reached = {}
+	local mission, progress, gift, giftAt = 0, 0, 1, Rules.GIFT_TIMES[1]
+	local function advance(track: string, amount: number)
+		local wanted, target = Rules.mission(mission)
+		if track == wanted then
+			progress += amount
+			if progress >= target then
+				mission, progress = mission + 1, 0
+				coins += Rules.missionReward(speed)
+			end
+		end
+	end
 	while best < Rules.LENGTH and runs < 1000 do
 		runs += 1
 		local s, t, boost = 0, 0, 0
@@ -17,14 +28,24 @@ local function simulate()
 				local kind = Rules.itemAt(row, runs)
 				if kind == "Boost" then
 					boost = t + Rules.BOOST_TIME
+					advance("Boosts", 1)
 				elseif kind == "Coin" or kind == "Gem" then
 					coins += Rules.itemValue(kind, s) * Rules.coinMultiplier(coin, 0, 0, 1) * 1.2
+					advance("Coins", 1)
 				end
 			end
 		end
 		best = math.max(best, math.min(s, Rules.LENGTH))
 		coins += best * 0.1 * Rules.ZONES[Rules.zoneAt(s)].coin * Rules.coinMultiplier(coin, 0, 0, 1)
 		seconds += t + 14 -- time to get back and shop
+		advance("Meters", s)
+		advance("Risky", 4)
+		advance("Combo", 12)
+		if seconds >= giftAt then
+			gift = math.min(gift + 1, #Rules.GIFT_TIMES)
+			giftAt = seconds + Rules.GIFT_TIMES[gift]
+			coins += Rules.giftReward(speed)
+		end
 		for index, zone in Rules.ZONES do
 			if best >= zone.start and not reached[index] then
 				reached[index] = seconds / 60
@@ -48,7 +69,15 @@ local function simulate()
 			assert(speed + coin >= 1, "the first run must pay for an upgrade")
 		end
 	end
-	return { minutes = seconds / 60, runs = runs, speed = speed, coin = coin, best = best, reached = reached }
+	return {
+		minutes = seconds / 60,
+		runs = runs,
+		speed = speed,
+		coin = coin,
+		missions = mission,
+		best = best,
+		reached = reached,
+	}
 end
 
 return function()

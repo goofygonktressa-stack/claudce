@@ -8,18 +8,19 @@ local Data = require(script.Parent.Data)
 
 local Store = {}
 
-local function grant(player: Player, key: string)
-	player:SetAttribute("Pass" .. key, true)
-end
+local onChange
 
-function Store.load(player: Player)
+-- Asks Roblox which passes are active. Runs on join, on every run and after a purchase, because a free
+-- trial or a refund can end access at any time. Nothing about passes is ever saved.
+function Store.refresh(player: Player)
 	for key, pass in Rules.PASSES do
 		if pass.id > 0 then
 			task.spawn(function()
 				local success, owned =
 					pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, pass.id)
-				if success and owned then
-					grant(player, key)
+				if success and player.Parent and owned ~= (player:GetAttribute("Pass" .. key) == true) then
+					player:SetAttribute("Pass" .. key, owned)
+					onChange(player)
 				end
 			end)
 		end
@@ -35,13 +36,15 @@ function Store.prompt(player: Player, key: any)
 	end
 end
 
--- onChange(player) runs after coins or passes change.
-function Store.start(onChange: (Player) -> ())
+-- changed(player) runs after coins or passes change; thank(player) after a purchase.
+function Store.start(changed: (Player) -> (), thank: (Player) -> ())
+	onChange = changed
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, id, bought)
-		for key, pass in Rules.PASSES do
+		for _, pass in Rules.PASSES do
 			if bought and pass.id == id then
-				grant(player, key)
-				onChange(player)
+				-- Cheaters can fake this event, so it only triggers a real ownership check.
+				Store.refresh(player)
+				thank(player)
 			end
 		end
 	end)
@@ -61,6 +64,7 @@ function Store.start(onChange: (Player) -> ())
 				table.remove(profile.Receipts, 1)
 			end
 			onChange(player)
+			thank(player)
 		end
 		return Data.save(player) and Enum.ProductPurchaseDecision.PurchaseGranted or later
 	end

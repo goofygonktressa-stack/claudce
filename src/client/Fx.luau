@@ -216,9 +216,11 @@ end
 
 -- A grabbed item zips to the runner before it disappears.
 local flying = {}
-function Fx.collect(row: number)
+function Fx.collect(row: number, runner: Vector3)
 	local item = shown[row]
-	if item then
+	if item and (ICONS[item.kind] or math.abs(item.part.Position.X - runner.X) < 5) then
+		hide(row) -- orbs and close coins would block the view, so they just burst
+	elseif item then
 		shown[row] = nil
 		table.insert(flying, { item = item, from = item.part.Position, start = os.clock() })
 	end
@@ -307,7 +309,7 @@ local MOODS = {
 	{ clock = 11, haze = Color3.fromRGB(150, 220, 255), density = 0.3, tint = Color3.fromRGB(235, 250, 255) },
 	{ clock = 15, haze = Color3.fromRGB(255, 195, 230), density = 0.28, tint = Color3.fromRGB(255, 244, 250) },
 	{ clock = 17, haze = Color3.fromRGB(255, 195, 125), density = 0.3, tint = Color3.fromRGB(255, 246, 228) },
-	{ clock = 18.2, haze = Color3.fromRGB(190, 70, 50), density = 0.36, tint = Color3.fromRGB(255, 228, 215) },
+	{ clock = 17.75, haze = Color3.fromRGB(255, 120, 80), density = 0.34, tint = Color3.fromRGB(255, 228, 215) },
 	{ clock = 0, haze = Color3.fromRGB(95, 75, 190), density = 0.3, tint = Color3.fromRGB(238, 230, 255) },
 }
 
@@ -323,6 +325,10 @@ local atmosphere = light("Atmosphere", { Offset = 0.1, Glare = 0, Haze = 1.4 })
 local grade = light("ColorCorrectionEffect", { Saturation = 0.18, Contrast = 0.06 })
 light("BloomEffect", { Intensity = 0.45, Size = 20, Threshold = 1.6 })
 light("SunRaysEffect", { Intensity = 0.05, Spread = 0.6 })
+
+function Fx.haze(zone: number): Color3
+	return MOODS[zone].haze
+end
 
 local mood = 0
 function Fx.setZone(zone: number)

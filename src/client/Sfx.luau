@@ -47,6 +47,10 @@ function Sfx.play(name: string, pitch: number?)
 	sounds[name]:Play()
 end
 
+function Sfx.pitch(name: string, speed: number)
+	sounds[name].PlaybackSpeed = speed
+end
+
 function Sfx.volume(name: string, volume: number)
 	sounds[name].Volume = volume
 end

@@ -7,12 +7,17 @@ local World = {}
 
 local M = Enum.Material
 local LOOKS = {
-	{ track = Color3.fromRGB(205, 226, 250), stripe = Color3.fromRGB(178, 208, 244), ground = M.Snow },
-	{ track = Color3.fromRGB(170, 225, 255), stripe = Color3.fromRGB(140, 208, 250), ground = M.Glacier },
-	{ track = Color3.fromRGB(255, 205, 232), stripe = Color3.fromRGB(255, 180, 218), ground = M.Sand },
-	{ track = Color3.fromRGB(245, 205, 140), stripe = Color3.fromRGB(235, 185, 115), ground = M.LeafyGrass },
-	{ track = Color3.fromRGB(86, 74, 80), stripe = Color3.fromRGB(70, 58, 64), ground = M.Basalt },
-	{ track = Color3.fromRGB(122, 104, 200), stripe = Color3.fromRGB(102, 84, 184), ground = M.Slate },
+	{ track = Color3.fromRGB(205, 226, 250), stripe = Color3.fromRGB(178, 208, 244), ground = M.Snow, top = M.Snow },
+	{ track = Color3.fromRGB(170, 225, 255), stripe = Color3.fromRGB(140, 208, 250), ground = M.Glacier, top = M.Ice },
+	{ track = Color3.fromRGB(255, 205, 232), stripe = Color3.fromRGB(255, 180, 218), ground = M.Sand, top = M.Sand },
+	{
+		track = Color3.fromRGB(245, 205, 140),
+		stripe = Color3.fromRGB(235, 185, 115),
+		ground = M.LeafyGrass,
+		top = M.LeafyGrass,
+	},
+	{ track = Color3.fromRGB(150, 116, 118), stripe = Color3.fromRGB(128, 94, 98), ground = M.Basalt, top = M.Basalt },
+	{ track = Color3.fromRGB(122, 104, 200), stripe = Color3.fromRGB(102, 84, 184), ground = M.Slate, top = M.Marble },
 }
 local GOLD = Color3.fromRGB(255, 200, 60)
 
@@ -91,7 +96,7 @@ function DECOR.Autumn(parent, at, k)
 	ball(parent, at * CFrame.new(2.6 * k, 7.5 * k, 0), 5 * k, Color3.fromRGB(250, 170, 60))
 end
 function DECOR.Lava(parent, at, k)
-	cone(parent, at, 12 * k, 6 * k, Color3.fromRGB(52, 42, 46), M.Basalt)
+	cone(parent, at, 12 * k, 6 * k, Color3.fromRGB(104, 72, 78), M.Basalt)
 	cone(parent, at * CFrame.new(3 * k, 0, 0), 5 * k, 4 * k, Color3.fromRGB(255, 96, 30), M.Neon)
 end
 function DECOR.Star(parent, at, k)
@@ -110,7 +115,7 @@ local function decorate(parent: Instance, kind: string, at: CFrame, k: number)
 	model.Parent = parent
 end
 
-local function label(face: Part, text: string, normal: Enum.NormalId, color: Color3): TextLabel
+local function label(face: Part, text: string, normal: Enum.NormalId, color: Color3, maxText: number?): TextLabel
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = normal
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
@@ -126,6 +131,9 @@ local function label(face: Part, text: string, normal: Enum.NormalId, color: Col
 	t.TextColor3 = color
 	t.Text = text
 	t.Parent = gui
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = maxText or 100
+	cap.Parent = t
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 5
 	stroke.Color = Color3.fromRGB(30, 40, 80)
@@ -141,7 +149,7 @@ local function gate(parent, s: number, text: string, color: Color3)
 	end
 	local beam = part(parent, Vector3.new(width * 2, 10, 2), Rules.frame(s, 0, 30), color)
 	-- Players run towards -Z, so they see the back face.
-	label(beam, text, Enum.NormalId.Back, Color3.new(1, 1, 1))
+	label(beam, text, Enum.NormalId.Back, Color3.new(1, 1, 1), 150)
 end
 
 local function buildHill(folder: Folder)
@@ -149,7 +157,7 @@ local function buildHill(folder: Folder)
 	terrain:SetMaterialColor(M.Sand, Color3.fromRGB(250, 170, 210))
 	terrain:SetMaterialColor(M.LeafyGrass, Color3.fromRGB(205, 130, 50))
 	terrain:SetMaterialColor(M.Slate, Color3.fromRGB(74, 60, 130))
-	terrain:SetMaterialColor(M.Basalt, Color3.fromRGB(60, 48, 52))
+	terrain:SetMaterialColor(M.Basalt, Color3.fromRGB(116, 78, 78))
 
 	local rng = Random.new(11)
 	local half = Rules.TRACK_HALF
@@ -160,9 +168,15 @@ local function buildHill(folder: Folder)
 		local look = LOOKS[zone]
 		local group = Instance.new("Model")
 		group.Name = "Hill" .. index
-		solid(part(group, Vector3.new(half * 2, 4, length + 0.1), Rules.frame(s, 0, -2), look.track))
+		solid(part(group, Vector3.new(half * 2, 4, length + 0.1), Rules.frame(s, 0, -2), look.track, look.top))
 		for stripe = 0, 1 do
-			part(group, Vector3.new(half * 2, 0.1, 25), Rules.frame(s - 37.5 + stripe * 50, 0, 0.02), look.stripe)
+			part(
+				group,
+				Vector3.new(half * 2, 0.1, 25),
+				Rules.frame(s - 37.5 + stripe * 50, 0, 0.02),
+				look.stripe,
+				look.top
+			)
 		end
 		for _, side in { -1, 1 } do
 			local rail = part(
@@ -172,6 +186,13 @@ local function buildHill(folder: Folder)
 				look.track:Lerp(Color3.new(1, 1, 1), zone < 5 and 0.6 or 0.1)
 			)
 			rail.Shape = Enum.PartType.Cylinder
+			if zone == 5 then -- rivers of lava
+				rail.Color = Color3.fromRGB(255, 92, 24)
+				rail.Material = M.Neon
+			elseif zone == 6 then
+				rail.Color = Color3.fromRGB(150, 110, 255)
+				rail.Material = M.Neon
+			end
 			local wall =
 				solid(part(group, Vector3.new(2, 90, length + 1), Rules.frame(s, side * (half + 1), 40), Color3.new()))
 			wall.Transparency = 1
@@ -233,7 +254,54 @@ local function buildFinish(folder: Folder)
 	gate(folder, Rules.LENGTH - 6, "FINISH!", GOLD)
 	local floor = Rules.toWorld(Rules.LENGTH, 0, 0)
 	solid(part(folder, Vector3.new(140, 4, 200), CFrame.new(floor + Vector3.new(0, -2, -100)), GOLD))
-	solid(part(folder, Vector3.new(140, 60, 6), CFrame.new(floor + Vector3.new(0, 28, -200)), Color3.new(1, 1, 1)))
+	for _, wall in
+		{
+			{ Vector3.new(140, 80, 2), Vector3.new(0, 38, -200) },
+			{ Vector3.new(2, 80, 200), Vector3.new(-70, 38, -100) },
+			{ Vector3.new(2, 80, 200), Vector3.new(70, 38, -100) },
+		}
+	do
+		local p = solid(part(folder, wall[1], CFrame.new(floor + wall[2]), Color3.new()))
+		p.Transparency = 1
+		p.CanQuery = false
+	end
+	-- Checkered carpet to a giant trophy.
+	for index = 0, 31 do
+		local color = (index // 4 + index) % 2 == 0 and Color3.new(1, 1, 1) or Color3.fromRGB(40, 50, 90)
+		local at = floor + Vector3.new(-15 + index % 4 * 10, 0.1, -15 - index // 4 * 10)
+		part(folder, Vector3.new(10, 0.3, 10), CFrame.new(at), color)
+	end
+	local base = CFrame.new(floor + Vector3.new(0, 0, -135))
+	for step = 0, 2 do
+		solid(pole(folder, base * CFrame.new(0, step * 3, 0), 3, 46 - step * 11, Color3.fromRGB(250, 250, 255)))
+	end
+	pole(folder, base * CFrame.new(0, 9, 0), 12, 5, GOLD, M.Foil)
+	pole(folder, base * CFrame.new(0, 19, 0), 3, 13, GOLD, M.Foil)
+	ball(folder, base * CFrame.new(0, 30, 0), 24, GOLD, M.Foil)
+	pole(folder, base * CFrame.new(0, 31, 0), 12, 24, GOLD, M.Foil)
+	for _, side in { -1, 1 } do
+		ball(folder, base * CFrame.new(side * 14, 34, 0), 8, GOLD, M.Foil)
+		for index = 0, 3 do
+			decorate(folder, "Star", CFrame.new(floor + Vector3.new(side * 52, 0, -25 - index * 45)), 1.6)
+		end
+		-- Party cannons.
+		local cannon =
+			pole(folder, CFrame.new(floor + Vector3.new(side * 30, 0, -70)), 5, 5, Color3.fromRGB(240, 80, 90))
+		for index, hue in { 0, 0.15, 0.55, 0.85 } do
+			local confetti = Instance.new("ParticleEmitter")
+			confetti.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			confetti.Color = ColorSequence.new(Color3.fromHSV(hue, 0.75, 1))
+			confetti.Size = NumberSequence.new(1.8, 0.6)
+			confetti.Lifetime = NumberRange.new(2, 3)
+			confetti.Speed = NumberRange.new(38, 52)
+			confetti.SpreadAngle = Vector2.new(16 + index, 16 + index)
+			confetti.Acceleration = Vector3.new(0, -32, 0)
+			confetti.EmissionDirection = Enum.NormalId.Right
+			confetti.Rate = 7
+			confetti.LightEmission = 0.7
+			confetti.Parent = cannon
+		end
+	end
 end
 
 local function buildLobby(folder: Folder): TextLabel
@@ -341,14 +409,15 @@ local function buildLobby(folder: Folder): TextLabel
 	-- Boards face the spawn.
 	local board =
 		part(folder, Vector3.new(30, 24, 1), at(-46, 14, 22) * CFrame.Angles(0, 0.7, 0), Color3.fromRGB(38, 50, 96))
-	local top = label(board, "TOP RUNNERS", Enum.NormalId.Back, Color3.new(1, 1, 1))
+	local top = label(board, "TOP RUNNERS", Enum.NormalId.Back, Color3.new(1, 1, 1), 40)
 	local help =
 		part(folder, Vector3.new(30, 24, 1), at(46, 14, 22) * CFrame.Angles(0, -0.7, 0), Color3.fromRGB(38, 50, 96))
 	label(
 		help,
-		"HOW TO PLAY\nRun down the hill!\nGrab coins, buy SPEED\nStay close to the ball for x2 coins\nReach the finish to REBIRTH",
+		"HOW TO PLAY\nRun down the hill!\nGrab coins, buy SPEED\nNear the ball = x2 coins\nFinish to REBIRTH",
 		Enum.NormalId.Back,
-		Color3.fromRGB(255, 235, 150)
+		Color3.fromRGB(255, 235, 150),
+		46
 	)
 	return top
 end

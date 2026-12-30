@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Rules = require(ReplicatedStorage.Shared.Rules)
 local Sfx = require(script.Parent.Sfx)
@@ -87,7 +88,7 @@ local danger = make(
 	make("ScreenGui", {
 		Name = "Danger",
 		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
+		ScreenInsets = Enum.ScreenInsets.None,
 		DisplayOrder = -1,
 	}, player.PlayerGui)
 )
@@ -118,13 +119,18 @@ local root = make("Frame", {
 	BackgroundTransparency = 1,
 }, gui)
 local rootScale = make("UIScale", {}, root)
+local left = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, root)
 local function fit()
 	local size = gui.AbsoluteSize
-	local scale = math.clamp(math.min(size.X / 1150, size.Y / 700), 0.45, 1.5)
+	-- Touch screens get a bigger layout, so buttons fit a thumb.
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local scale = math.clamp(math.min(size.X / (touch and 950 or 1150), size.Y / (touch and 540 or 700)), 0.45, 1.5)
 	rootScale.Scale = scale
+	left.Position = UDim2.fromScale(0, touch and 0.06 or 0.24) -- higher on phones, above the thumbstick
 	root.Size = UDim2.fromOffset(size.X / scale, size.Y / scale)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(fit)
 fit()
 
 -- ===== Top: distance and progress =====
@@ -271,18 +277,20 @@ end
 
 local coins = text({
 	Size = UDim2.fromOffset(230, 50),
-	Position = UDim2.new(0, 16, 0.24, 0),
+	Position = UDim2.fromOffset(16, 0),
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = GOLD,
 	Text = "💰 0",
-}, root)
+}, left)
 
+-- Menus only show in the lobby, so nothing gets tapped by accident during a run.
+local menu = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, left)
 local function sideButton(order: number, color: Color3, onClick)
 	local b = button({
 		Size = UDim2.fromOffset(122, 50),
-		Position = UDim2.new(0, 16 + (order - 1) % 2 * 130, 0.24, 58 + (order - 1) // 2 * 58),
+		Position = UDim2.fromOffset(16 + (order - 1) % 2 * 130, 58 + (order - 1) // 2 * 58),
 		BackgroundColor3 = color,
-	}, root, onClick)
+	}, menu, onClick)
 	local label = text({ Size = UDim2.new(1, -16, 1, -14), Position = UDim2.fromOffset(8, 7), Text = "" }, b)
 	return b, label
 end
@@ -503,10 +511,10 @@ function Hud.start(send: (string, any) -> ())
 
 	local missionBox = make("Frame", {
 		Size = UDim2.fromOffset(252, 58),
-		Position = UDim2.new(0, 16, 0.24, 58 + 3 * 58),
+		Position = UDim2.fromOffset(16, 58 + 3 * 58),
 		BackgroundColor3 = NAVY,
 		BackgroundTransparency = 0.25,
-	}, root)
+	}, left)
 	round(missionBox, 14)
 	local missionText =
 		text({ Size = UDim2.new(1, -16, 0, 24), Position = UDim2.fromOffset(8, 5), Text = "" }, missionBox)
@@ -543,7 +551,7 @@ function Hud.start(send: (string, any) -> ())
 			local level = player:GetAttribute(kind) or 0
 			local maxed = level >= Rules.MAX_LEVEL[kind]
 			local cost = Rules.cost(kind, level)
-			card.level.Text = kind == "Speed" and `{Rules.speed(level)} → {Rules.speed(level + 1)}` or `Level {level}`
+			card.level.Text = kind == "Speed" and `{Rules.speed(level)} > {Rules.speed(level + 1)}` or `Level {level}`
 			card.cost.Text = maxed and "MAX" or "💰 " .. short(cost)
 			card.price.BackgroundColor3 = not maxed and wallet >= cost and GREEN or GREY
 		end
@@ -568,12 +576,18 @@ function Hud.start(send: (string, any) -> ())
 
 	task.spawn(function()
 		while true do
-			local left = (player:GetAttribute("GiftAt") or math.huge) - workspace:GetServerTimeNow()
-			if left <= 0 then
+			local remaining = (player:GetAttribute("GiftAt") or math.huge) - workspace:GetServerTimeNow()
+			if remaining <= 0 then
 				giftLabel.Text = "🎁 OPEN!"
 				punch(gift, 1.12)
-			elseif left < math.huge then
-				giftLabel.Text = string.format("🎁 %d:%02d", left // 60, left % 60)
+			elseif remaining < math.huge then
+				giftLabel.Text = string.format("🎁 %d:%02d", remaining // 60, remaining % 60)
+			end
+			-- Upgrades you can afford give a small nudge.
+			for _, card in cards do
+				if card.price.BackgroundColor3 == GREEN then
+					punch(card.price, 1.1)
+				end
 			end
 			task.wait(1)
 		end
@@ -643,6 +657,7 @@ end
 -- Swaps between the hill display and the lobby display.
 function Hud.setRunning(running: boolean)
 	shop.Visible = not running
+	menu.Visible = not running
 	for _, item in { distance, bar, goal, gapLabel, combo, mirror } do
 		item.Visible = running
 	end

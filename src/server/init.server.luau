@@ -46,13 +46,14 @@ local function sync(player: Player)
 			"Magnet",
 			"Rebirths",
 			"CanRebirth",
-			"Skin",
 			"Mission",
 			"MissionProgress",
 		}
 	do
 		player:SetAttribute(key, profile[key])
 	end
+	-- A pass skin goes back to plain snow while the pass is not active, but the choice stays saved.
+	player:SetAttribute("Skin", Rules.skinOpen(player, profile.Skin) and profile.Skin or 1)
 	player:SetAttribute("Friends", friends[player] or 0)
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -84,7 +85,7 @@ local function missionProgress(player: Player, track: string, amount: number)
 	if progress >= target then
 		profile.Mission += 1
 		progress = 0
-		local reward = addCoins(player, math.max(30, Rules.cost("Speed", profile.Speed)))
+		local reward = addCoins(player, Rules.missionReward(profile.Speed))
 		notify:FireClient(player, "reward", { title = `MISSION DONE: {text}!`, coins = reward })
 		player:SetAttribute("Mission", profile.Mission)
 	end
@@ -129,6 +130,7 @@ local function toLobby(player: Player)
 end
 
 local function startRun(player: Player)
+	Store.refresh(player)
 	runs[player] = {
 		start = now(),
 		seed = math.random(1, 100000),
@@ -169,7 +171,6 @@ local function endRun(player: Player, outcome: string)
 		run.coins += addCoins(player, bonus)
 	end
 	profile.Best = math.max(profile.Best, distance)
-	missionProgress(player, "Meters", math.floor(distance))
 	sync(player)
 	setWalkSpeed(player, false)
 	notify:FireClient(player, "ended", {
@@ -189,6 +190,8 @@ local function endRun(player: Player, outcome: string)
 	if root and outcome == "squashed" then
 		root.Anchored = true
 		setFlat(character, true)
+		local s, x = Rules.toTrack(root.Position)
+		character:PivotTo(Rules.frame(s, x, 0.7)) -- flat on the snow, even if caught in the air
 		notify:FireAllClients("squash", player, distance)
 	end
 	task.delay(outcome == "won" and 4 or 1.6, function()
@@ -272,6 +275,7 @@ local function step(player: Player)
 			collect(player, run, profile, kind, s, gap, time)
 		end
 		run.row += 1
+		missionProgress(player, "Meters", Rules.ROW_GAP)
 	end
 
 	local boosted = time < run.boostUntil
@@ -351,7 +355,7 @@ function ACTIONS.gift(player, profile)
 		return
 	end
 	local index = player:GetAttribute("GiftIndex")
-	local reward = addCoins(player, math.max(60, Rules.cost("Speed", profile.Speed) * 2))
+	local reward = addCoins(player, Rules.giftReward(profile.Speed))
 	player:SetAttribute("GiftIndex", index + 1)
 	player:SetAttribute("GiftAt", now() + Rules.GIFT_TIMES[math.min(index + 1, #Rules.GIFT_TIMES)])
 	notify:FireClient(player, "reward", { title = "FREE GIFT!", coins = reward })
@@ -370,13 +374,17 @@ local function countFriends()
 	for _, player in everyone do
 		local count = 0
 		for _, other in everyone do
-			local success, isFriend = pcall(player.IsFriendsWithAsync, player, other.UserId)
-			if other ~= player and success and isFriend then
-				count += 1
+			if other ~= player then
+				local success, isFriend = pcall(player.IsFriendsWithAsync, player, other.UserId)
+				if success and isFriend then
+					count += 1
+				end
 			end
 		end
-		friends[player] = count
-		sync(player)
+		if player.Parent then
+			friends[player] = count
+			sync(player)
+		end
 	end
 end
 
@@ -419,15 +427,14 @@ local function onPlayer(player: Player)
 	stats.Parent = player
 	player:SetAttribute("GiftIndex", 1)
 	player:SetAttribute("GiftAt", now() + Rules.GIFT_TIMES[1])
-	Store.load(player)
+	Store.refresh(player)
 	giveDaily(player, profile)
 	sync(player)
 	setWalkSpeed(player, false)
 	countFriends()
 end
 
-Store.start(function(player)
-	sync(player)
+Store.start(sync, function(player)
 	notify:FireClient(player, "reward", { title = "THANK YOU!" })
 end)
 
